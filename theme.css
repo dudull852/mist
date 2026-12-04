@@ -540,9 +540,8 @@ body:has(.layout__dockl.layout--float) #dockLeft {
     opacity: 1 !important;
 }
 
-/* 2.8b 【2026-12-04 加】文档树底部「已关闭的笔记本」：默认隐去，鼠标放到这一行才淡入
-   老板诉求：这一条常年挂在目录最底下，还自带 1px 上边框，把整块目录切出一道缝、视觉割裂。
-            改成常态不可见、hover 才显形。
+/* 2.8b 【2026-12-04 加 / 0.2.54 重做】文档树底部「已关闭的笔记本」：默认隐去，hover 淡入
+   诉求：这一条常年挂在目录最底下，还自带 1px 上边框，把整块目录切出一道缝、视觉割裂。
 
    ❗DOM（思源 main.js 里 fileTree 的 closeElement，即 .sy__file 内最后一个 <ul>）：
        <ul style="height:30px; border-top:1px solid var(--b3-border-color); ...">
@@ -553,32 +552,44 @@ body:has(.layout__dockl.layout--float) #dockLeft {
          </li>
          <ul class="fn__none fn__flex-1">…点开后列出已关闭的笔记本…</ul>
        </ul>
-     这个 ul 没有专属 class，只能用 :has(> li[data-type="toggle"]) 认它；
-     普通条目 li 的 data-type 是 navigation-file / navigation-root / navigation-closed，不会误伤。
-     没有已关闭笔记本时思源会给整个 ul 加 .fn__none（display:none !important），本规则不碰它。
+     无专属 class，只能用 :has(> li[data-type="toggle"]) 认它；普通条目 li 的
+     data-type 是 navigation-file / navigation-root / navigation-closed，不会误伤。
+     没有已关闭笔记本时思源给整个 ul 加 .fn__none，本规则不碰它。
 
-   ❗用 opacity，不用 display:none：display 会把那 30px 占位一起收掉，鼠标进出时
-     文档树滚动区高度突变。opacity 保留命中区，鼠标移到底部那一条即淡入、移开淡出。
-     ⛔ 更不能加 pointer-events:none —— 不接收 hover 就永远显不出来
-        （与 2.6 引用计数不同，那里 counter 是隐形按钮才需要关掉点击）。
+   🎯 0.2.53 首版的坑：opacity:0 写在「整个 ul」上。思源会把这个 ul 的 height
+      在 30px 折叠 / 40% 展开之间切换（transition:height .2s）；一旦运行时状态
+      让 height 残留在 40%，整块 ul 就成了「看不见但占着位置」的层，把下方
+      若干行的点击吃掉（12-04「文档树几行点不动」的放大器；根因虽是插件的
+      运行时状态，但本规则会把它放大成隐形挡板）。
+      ⛔ 也别对 ul 写 pointer-events:none / height / display —— 要么收不到 hover
+         永远显不出来，要么和虚拟树行高切换打架（12-04 三版实现都踩过）。
 
-   ❗展开态必须常显：点开后思源给那个 svg 加 .b3-list-item__arrow--open、
-     把 ul 高度改 40%、去掉内层 fn__none。这是用户主动展开的状态，若不常显，
-     连同已关闭笔记本的列表一起被藏掉。第三条用 `> li[data-type="toggle"] .…--open`
-     只查那一个 li 内部的箭头，不会误判内层列表；加 !important 保证压过第一条。
-     ⛔ 别写成 :not(:has(...)) 嵌套 —— 旧内核会把整条选择器判为非法直接丢弃。
+   ✅ 0.2.54 收敛：opacity 只写在「标题行 li 的直接子元素」上，ul / li 本身
+      一律不碰（不写 height / opacity / pointer-events / display / visibility /
+      transform / position）：
+      · ul 的 30px 占位与命中区原样保留 ⇒ 鼠标移到底部那一条即可 hover 淡入；
+      · 即使 height 残留，露出来的也是可见留白而非隐形挡板；
+      · 内层已关闭笔记本列表不在隐藏范围，展开时按思源原生显隐。
 
-   ❗border-top 是思源写在行内 style 的简写，得 !important 才盖得住；让它彻底透明，
-     hover 显形时也不会闪出一条线（那条线正是割裂感的来源）。 */
+   ❗展开态必须常显：点开后思源给 svg 加 .b3-list-item__arrow--open、把 ul
+      高度改 40%、去掉内层 fn__none。第三条用 `> li[data-type="toggle"] .…--open`
+      只查标题行内部的箭头，不会误判内层列表；!important 压过第一条。
+      ⛔ 别写成 :not(:has(...)) 嵌套 —— 旧内核会把整条选择器判为非法直接丢弃。
+
+   ❗border-top 是思源写在行内 style 的简写，得 !important 才盖得住；让它彻底
+      透明，hover 显形时也不会闪出一条线（那条线正是割裂感的来源）。 */
 .sy__file ul:has(> li[data-type="toggle"]) {
     border-top-color: transparent !important;
+}
+.sy__file ul:has(> li[data-type="toggle"]) > li > * {
     opacity: 0;
     transition: opacity 0.15s ease;
 }
-.sy__file ul:has(> li[data-type="toggle"]):hover {
+.sy__file ul:has(> li[data-type="toggle"]):hover > li > *,
+.sy__file ul:has(> li[data-type="toggle"]) > li:hover > * {
     opacity: 1;
 }
-.sy__file ul:has(> li[data-type="toggle"] .b3-list-item__arrow--open) {
+.sy__file ul:has(> li[data-type="toggle"] .b3-list-item__arrow--open) > li > * {
     opacity: 1 !important;
 }
 
