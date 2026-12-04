@@ -540,6 +540,48 @@ body:has(.layout__dockl.layout--float) #dockLeft {
     opacity: 1 !important;
 }
 
+/* 2.8b 【2026-12-04 加】文档树底部「已关闭的笔记本」：默认隐去，鼠标放到这一行才淡入
+   老板诉求：这一条常年挂在目录最底下，还自带 1px 上边框，把整块目录切出一道缝、视觉割裂。
+            改成常态不可见、hover 才显形。
+
+   ❗DOM（思源 main.js 里 fileTree 的 closeElement，即 .sy__file 内最后一个 <ul>）：
+       <ul style="height:30px; border-top:1px solid var(--b3-border-color); ...">
+         <li class="b3-list-item" data-type="toggle">
+           <span class="b3-list-item__toggle"><svg class="b3-list-item__arrow">…</svg></span>
+           <span class="b3-list-item__text">已关闭的笔记本</span>
+           <span class="counter">N</span>
+         </li>
+         <ul class="fn__none fn__flex-1">…点开后列出已关闭的笔记本…</ul>
+       </ul>
+     这个 ul 没有专属 class，只能用 :has(> li[data-type="toggle"]) 认它；
+     普通条目 li 的 data-type 是 navigation-file / navigation-root / navigation-closed，不会误伤。
+     没有已关闭笔记本时思源会给整个 ul 加 .fn__none（display:none !important），本规则不碰它。
+
+   ❗用 opacity，不用 display:none：display 会把那 30px 占位一起收掉，鼠标进出时
+     文档树滚动区高度突变。opacity 保留命中区，鼠标移到底部那一条即淡入、移开淡出。
+     ⛔ 更不能加 pointer-events:none —— 不接收 hover 就永远显不出来
+        （与 2.6 引用计数不同，那里 counter 是隐形按钮才需要关掉点击）。
+
+   ❗展开态必须常显：点开后思源给那个 svg 加 .b3-list-item__arrow--open、
+     把 ul 高度改 40%、去掉内层 fn__none。这是用户主动展开的状态，若不常显，
+     连同已关闭笔记本的列表一起被藏掉。第三条用 `> li[data-type="toggle"] .…--open`
+     只查那一个 li 内部的箭头，不会误判内层列表；加 !important 保证压过第一条。
+     ⛔ 别写成 :not(:has(...)) 嵌套 —— 旧内核会把整条选择器判为非法直接丢弃。
+
+   ❗border-top 是思源写在行内 style 的简写，得 !important 才盖得住；让它彻底透明，
+     hover 显形时也不会闪出一条线（那条线正是割裂感的来源）。 */
+.sy__file ul:has(> li[data-type="toggle"]) {
+    border-top-color: transparent !important;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+.sy__file ul:has(> li[data-type="toggle"]):hover {
+    opacity: 1;
+}
+.sy__file ul:has(> li[data-type="toggle"] .b3-list-item__arrow--open) {
+    opacity: 1 !important;
+}
+
 /* 2.9 【0.2.39 加】表格宽度自适应编辑器（mist-enhancer「自适应编辑器宽」开关，html[data-mist-table-fit] 控制）
    思源表格默认 display:inline-table，按内容撑宽、可超出编辑区被裁切（编辑区本身 overflow-x:clip）。
    需求：表格宽度 ≤ 编辑区 —— 超出时按列比例缩到编辑区宽；内容少时仍保持窄、不拉伸。
@@ -676,6 +718,16 @@ html[data-mist-table-fit] .protyle-wysiwyg [data-node-id].table > div:first-chil
 .protyle-title,
 .layout-tab-container {
     background: transparent !important;
+}
+
+/* 文档全屏（更多菜单「全屏切换」Alt+Y）：给 .protyle.fullscreen 补回实色底。
+   根因：上面把 .protyle 刷成 transparent，靠父级 .layout__center 垫 --mist-editor-bg。
+   全屏时原生给 .protyle 加 .fullscreen → position:fixed 覆盖整窗、脱离 .layout__center，
+   垫底没了 ⇒ 半透明底把底下那份正常编辑内容透上来（截图里的「和底部内容叠加」）。
+   这里显式铺回 --mist-editor-bg（与编辑区同色，暗色/透明度设置都跟着走），
+   让全屏层像原生一样遮住底层。原生 .fullscreen 自己不带背景，只能由主题补。 */
+.protyle.fullscreen {
+    background: var(--mist-editor-bg, #ffffff) !important;
 }
 
 .layout-tab-bar {
@@ -1794,6 +1846,36 @@ body.body--window #toolbar,
 }
 
 /* =====================================================================
+   页签融合至顶栏（appearance.hideToolbar → body--toolbar-hide）· 2026-12-04
+   ---------------------------------------------------------------------
+   现象：设置里打开「页签融合至顶栏」后，顶栏那一行只剩文档标题，整排标签页
+     不见了；切到思源原生主题则所有标签页正常排在同一行。
+
+   ❗根因不在标签栏本身。思源在 hideToolbar 时把中心布局的 .layout-tab-bar
+     提到顶栏那一行（JS 里给 .layout__wnd--center 调 padding，让它避开 #drag
+     和右侧窗口按钮），同时给 #drag 的文字设 color:rgba(0,0,0,0)，把顶栏
+     中间那块让给页签。本主题此前有两处把这套设计破坏了：
+       ① 上面 0.2.42 那条 z-index:7 + 实色白底（原意是压独立窗口顶栏重影），
+          融合态下这层白底正好压在被提上来的页签栏上面 → 整条标签被盖掉；
+       ② 第三节把 #toolbar #drag 的 color 强制刷成可见色 → 标题文字占住中间，
+          看起来就成了「只剩标题、页签没了」。
+
+   ❗修复只在 body--toolbar-hide（融合态）生效，普通窗口和全屏层都不动：
+       · #toolbar 退回 z-index:auto，让 DOM 靠后的布局容器（含页签栏）重新
+         显示在顶栏白底之上；顶栏按钮由原生
+         .toolbar>:not(#drag){z-index:7} 自己保证浮在最上层。
+       · #drag 文字恢复透明，把顶栏中间让给页签（与原生保持一致）。
+   ===================================================================== */
+body.body--toolbar-hide #toolbar {
+    z-index: auto !important;
+}
+body.body--toolbar-hide #toolbar #drag,
+body.body--toolbar-hide #toolbar #drag .toolbar__text,
+body.body--toolbar-hide #toolbar #drag .toolbar__title-content {
+    color: transparent !important;
+}
+
+/* =====================================================================
    关系图 / 全局关系图：只在这一块还原思源原生（0.2.46 · 2026-11-09）
    ---------------------------------------------------------------------
    老板：「用思源原生的，不要改，不要改……只改全局关系图和关系图。」
@@ -1831,8 +1913,14 @@ body.body--window #toolbar,
      编辑区透明度拉到 90% 以下时变 rgba），跟编辑区严格同色同透明度，
      和原生「关系图 = --b3-theme-background」的语义一致，也照顾了暗色。
    ===================================================================== */
+/* 0.2.53 补：原生这条规则同时覆盖 sy__graph / sy__agentChat / sy__globalGraph，
+   薄雾之前只补了 graph + globalGraph，**漏了 sy__agentChat（侧边栏智能体）**。
+   智能体点「全屏切换」→ .sy__agentChat.fullscreen 也是 fixed 覆盖层，
+   原生给 var(--b3-theme-background)，薄雾亮色没定义该变量 ⇒ transparent ⇒
+   底下那份正常编辑内容透上来（2026-11-23 截图「和下面的内容重叠」）。补上即可。 */
 .fullscreen.sy__globalGraph,
 .fullscreen.sy__graph,
+.fullscreen.sy__agentChat,
 .sy__globalGraph,
 .sy__graph {
     /* 带 fallback：#fff —— 万一 settings.js 没跑起来（--mist-editor-bg 未写入），
