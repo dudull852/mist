@@ -593,6 +593,32 @@ body:has(.layout__dockl.layout--float) #dockLeft {
     opacity: 1 !important;
 }
 
+/* 2.8c 【0.2.55 加 / 暗色限定】文档树**顶部**那条亮线：默认去掉
+   ---------------------------------------------------------------------
+   现象（2026-12-30 截图）：暗色下文档树上方、笔记本列表之上有一条偏白的横线，
+   把目录横切一刀。亮色下同一位置不明显，所以只在暗色段处理。
+
+   🎯 来源：思源原生 base.css
+       .file-tree__pins{padding-bottom:8px;margin-bottom:6px;
+                        border-bottom:1px solid var(--b3-border-color)}
+     —— 文档树「置顶区」的下边框。薄雾暗色把 --b3-border-color 定成 #484848，
+     叠在 --mist-side-bg（约 #22252b）上反而比底色亮一大截，看着就像白线；
+     而薄雾的设计语言是「三面去框、线越少越好」，这条线本来也不该留。
+
+   ❗用 border-bottom-color:transparent，不写 border:none：
+     保留那 1px 占位，置顶区与笔记本列表的间距不变，不会引起行盒跳动。
+   ❗只锁 .layout__dockl 内的头部几个容器，不碰 .layout__dockr / 其它面板：
+     反链面板的 .block__icons 原生也有 border-top，那条是有用的分界，别误伤。
+   ❗box-shadow 一并清：暗色下原生/插件偶尔用 inset 阴影补一条 1px 线，
+     只清 border 会留个"擦不掉"的残影。 */
+:root[data-theme-mode="dark"] .layout__dockl .file-tree__pins,
+:root[data-theme-mode="dark"] .layout__dockl .block__icons,
+:root[data-theme-mode="dark"] .layout__dockl .layout-tab-bar,
+:root[data-theme-mode="dark"] .layout__dockl .layout-tab-container {
+    border-bottom-color: transparent !important;
+    box-shadow: none !important;
+}
+
 /* 2.9 【0.2.39 加】表格宽度自适应编辑器（mist-enhancer「自适应编辑器宽」开关，html[data-mist-table-fit] 控制）
    思源表格默认 display:inline-table，按内容撑宽、可超出编辑区被裁切（编辑区本身 overflow-x:clip）。
    需求：表格宽度 ≤ 编辑区 —— 超出时按列比例缩到编辑区宽；内容少时仍保持窄、不拉伸。
@@ -1756,16 +1782,29 @@ body:has(#dockRight .dock__item--activefocus) .layout__dockr {
    用 content:none 而不是 border-left:none —— 和原生 [fold="1"] 的写法一致，
    伪元素整个不生成，省得留下一个 0 宽的空盒子。
 
-   两点副作用：
+   三点副作用：
      ① 嵌套子列表的层级引导线同源，会一起消失（缩进还在，层级照样看得懂）；
-     ② 原生 :hover 时把这条线换成 --b3-scroll-color 加深，一并失效。
+     ② 原生 :hover 时把这条线换成 --b3-scroll-color 加深，一并失效；
+     ③ ⚠️ 0.2.55 前这里误伤了**拖拽提示**：思源 v3.8 的块拖拽给目标加
+        dragover__top/bottom--sibling|child、dragover__left/right 类，其中
+        ·dragover__*--sibling|child::before 是带 --drag-guides 阴影的层级引导块
+        ·dragover__left/right::after 是 4px 蓝色竖线（左右分栏提示）
+        common.js 的 dragover 还会用 getComputedStyle 读子元素 margin-left 算
+        --drag-indent，再写 --drag-line-left / --drag-line-bg 定位横线。
+        本规则带 !important，直接把 ::before 那半套提示整个吞掉 ⇒ 拖到列表项
+        上看不见落点提示、也对不准左右分栏的边缘命中区（list 只有 8px、
+        普通块 32px），表现就是「没有提示分栏、也无法分栏」。
+        ⇒ 现收敛为 **:not([class*="dragover"])**：平时照旧去线（观感零变化），
+          一旦思源给该行挂上任何 dragover__* 类，立刻放手让原生提示完整生成。
+        ⛔ 别改成 :not(:has(...))，旧内核会把整条选择器判非法丢弃；
+        ⛔ 也不要去复刻原生 ::before 的 content 值，交给原生规则自己管。
    想只去掉最外层、保留嵌套层级线，这条规则要改成 :not(:has(ul)) 之类的
    绕法——那一版没做，因为薄雾本来就该是「线越少越好」。
    --------------------------------------------------------------------- */
-.protyle-wysiwyg [data-node-id].li::before,
-.protyle-wysiwyg [data-table-cell-node].li::before,
-.table__cell-rich [data-node-id].li::before,
-.table__cell-rich [data-table-cell-node].li::before {
+.protyle-wysiwyg [data-node-id].li:not([class*="dragover"])::before,
+.protyle-wysiwyg [data-table-cell-node].li:not([class*="dragover"])::before,
+.table__cell-rich [data-node-id].li:not([class*="dragover"])::before,
+.table__cell-rich [data-table-cell-node].li:not([class*="dragover"])::before {
     content: none !important;
 }
 
@@ -1884,6 +1923,100 @@ body.body--toolbar-hide #toolbar #drag,
 body.body--toolbar-hide #toolbar #drag .toolbar__text,
 body.body--toolbar-hide #toolbar #drag .toolbar__title-content {
     color: transparent !important;
+}
+
+/* =====================================================================
+   顶栏三段统一（0.2.55 · 2026-12-30）
+   ---------------------------------------------------------------------
+   诉求（老板）：「顶栏左侧和右侧之前是跟随左侧右侧进行调整的……左栏顶栏、
+     编辑区顶栏、右侧边栏顶栏，统一顶栏调整，颜色统一」。
+     特指**页签融合至顶栏**时顶栏那一行：左右两段分别透出侧栏/右面板的
+     --mist-side-bg / --mist-dock-bg，中段是 --mist-top-bg，一行三种色。
+
+   🎯 机制：融合态下思源把 .layout__wnd--left / --center / --right 各自的
+     .layout-tab-bar 提到 #toolbar 那一行（原生 base.css 明确给左右两栏的
+     .layout-tab-container 加 border-top-left/right-radius，就是贴窗口顶角）。
+     第三节把 .layout-tab-bar 刷成 transparent，于是这一行三段各露各自父级
+     的区域底色 → 调「顶部工具栏」颜色只动中段，左右两段纹丝不动。
+
+   ✅ 做法：**只动融合态**，把三个 tab-bar 统一铺 --mist-top-bg（与 #toolbar
+     同一个变量）。这样调「颜色与透明 → 顶部工具栏 → 颜色/透明度」时，
+     左栏顶栏、编辑区顶栏、右侧边栏顶栏一起变，三段永远同色。
+     · 选择器按原生 DOM 层级写足，特异性压过第三节的
+       `.layout-tab-bar{background:transparent!important}`；
+     · 只用 background-color，不碰 border / box-shadow / 布局，
+       页签本身（.item）的选中底色、圆角、间距全部原样；
+     · 非融合态（hideToolbar=false）完全不生效，普通页签栏仍与编辑区同色。
+
+   ❗别改成给 #toolbar 抬 z-index 或刷透明来"盖住"左右段：
+     0.2.53 已证明前者会把提上来的页签栏整条盖掉，0.2.46 已证明后者会
+     露出 Electron 原生标题栏的蓝底。只在这三个 tab-bar 上统一底色最干净。
+   ❗【2026-12-30 3·补 已推翻】--mist-top-bg 半透明时给 tab-bar 再铺色，
+     等于把同一个 rgba 叠多层（见下面 3·补 的定量复盘），中段会明显比两端白。
+     半透明变量必须**单层上色**，这是整份主题的通用原则（见 2.1 / 2.35）。
+
+   ---------------------------------------------------------------------
+   2·补【2026-12-30】「编辑区顶栏仍和两边不一样 / 顶栏透明度要整条联动 /
+     编辑区顶栏与编辑区透明度分开」
+   ---------------------------------------------------------------------
+   🎯 首版只给三个 `> [data-type="wnd"] > .fn__flex > .layout-tab-bar` 铺色，
+     实测中段依然透出背景图蓝、与左右两段不同色。原因是**层级不止一层**：
+       · 中心区 `.layout__center` 从 y=0 开始（原生只给 dockl/dockr 加
+         margin-top:42px），第三节 `.layout__center{background:--mist-editor-bg}`
+         把顶栏行那 42px 一起铺成了编辑区底色（editorAlpha 19% → 透出背景图）；
+       · 左右两栏区域下移 42px，顶栏行只剩被提出来的 tab-bar（43% 顶栏色）。
+     于是中段吃 editorAlpha、左右吃 topAlpha —— 既是「不一样」，也正是老板说的
+     「编辑区顶部工具栏和编辑区透明度没分开」。
+   ✅ 三处一起改，全部只在 body--toolbar-hide 生效：
+     ① 三个窗口的 .layout-tab-bar 与它的 .fn__flex 父级（:has(> .layout-tab-bar)）
+        统一铺 --mist-top-bg，选择器放宽，不再依赖精确 DOM 层级；
+     ② .layout__center 的 background-color 掏空，编辑区底色改成**只画在
+        顶栏行以下**（background-image + size/position 把顶部 42px 让出来）。
+        顶栏行那 42px 由 #toolbar 与三段 tab-bar 统一提供 --mist-top-bg，
+        中心区不画任何底色 → 三段层数完全一致，editorAlpha 再也够不到顶栏。
+     ③ #toolbar 本来就是 --mist-top-bg 整行铺色，不用动。
+     ⇒ 整行三段的每一层都只认 --mist-top-bg，拖「顶部工具栏 → 颜色/透明度」
+       整条顶栏一起变；拖「编辑区 → 透明度」只改正文，不再牵动顶栏。
+   ❗②的首版是「保留 background-color:editor-bg + 顶部叠一层 top-bg」，
+     结果顶栏行变成 top-bg **叠在 editor-bg 之上**：中段吃两层、左右只吃一层，
+     且 editorAlpha 仍能染顶栏 —— 正是老板说的「编辑器不要管到顶栏」。
+     ❗所以必须把 background-color 掏空、用**渐变 + size/position** 把编辑区
+     底色整体下移 42px，不能靠叠加；顶部也不补 top-bg（补了中段又多一层）；
+     更不能把 background-color 改成顶栏色（那会把整块编辑区刷成顶栏色）。
+   ---------------------------------------------------------------------
+   3·补【2026-12-30】「这段白条还是在」——定量复盘，单层上色收口
+   ---------------------------------------------------------------------
+   🎯 截图取色（原图 1369×885，y=20 同一行）：
+       · 顶栏两端 (193,216,243)，顶栏中段 (235,243,251)，编辑区 y=60 (169,201,238)；
+       · 当时设置：顶部工具栏 #ffffff / 44%，编辑区 #ffffff / 19%，
+         背景图蓝 ≈ (149,188,234)（用编辑区 19% 白反推）；
+       · 44% 白叠壁纸 1 层 = (196,217,243) ✅ 两端，
+         叠 3 层 = 1-0.56³ = 0.8245 → (236,243,251) ✅ 中段。
+     ⇒ 白条不是「没跟着设置变」，恰恰是**跟着变了三次**：
+       #toolbar + .fn__flex:has(> .layout-tab-bar) + .layout-tab-bar
+       三层同一个 rgba(255,255,255,.44)；两端只有 #toolbar 一层。
+       2·补 只处理了「编辑区底色别染顶栏」，却把顶栏色重复铺了三次。
+   ✅ 收口：2·补 加的铺色全部撤成透明，顶栏行只留 #toolbar 一层
+     --mist-top-bg；.layout__center 的渐变下移保留（编辑器仍然够不到顶栏）。
+     整行三段层数一致 = 1 ⇒ 拖「顶部工具栏 → 透明度/颜色」整条同步变化，
+     拖「编辑区 → 透明度」只改正文，两条诉求同时满足。
+   ❗别再给顶栏行的任何子容器补 --mist-top-bg，也别抬 #toolbar 的 z-index。
+   ❗页签本身 .item 的选中底色、圆角、间距、非融合态观感全部不动。 */
+body.body--toolbar-hide .layout__wnd--left .layout-tab-bar,
+body.body--toolbar-hide .layout__wnd--center .layout-tab-bar,
+body.body--toolbar-hide .layout__wnd--right .layout-tab-bar,
+body.body--toolbar-hide .layout__wnd--left .fn__flex:has(> .layout-tab-bar),
+body.body--toolbar-hide .layout__wnd--center .fn__flex:has(> .layout-tab-bar),
+body.body--toolbar-hide .layout__wnd--right .fn__flex:has(> .layout-tab-bar) {
+    background-color: transparent !important;
+    background-image: none !important;
+}
+body.body--toolbar-hide .layout__center {
+    background-color: transparent !important;
+    background-image: linear-gradient(var(--mist-editor-bg), var(--mist-editor-bg)) !important;
+    background-size: 100% calc(100% - var(--b3-ui-panel-height, 42px)) !important;
+    background-position: 0 var(--b3-ui-panel-height, 42px) !important;
+    background-repeat: no-repeat !important;
 }
 
 /* =====================================================================
